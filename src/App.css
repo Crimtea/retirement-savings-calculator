@@ -76,6 +76,46 @@
   border-top: 1px dashed #e2e8f0;
 }
 
+.tier-presets {
+  margin-bottom: 18px;
+}
+
+.tier-label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tier-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.tier-button {
+  flex: 1;
+  padding: 8px 0;
+  border: 1px solid #d9e1ec;
+  border-radius: 8px;
+  background: #fff;
+  color: #475569;
+  font-size: 12px;
+}
+
+.tier-button--active {
+  border-color: #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.tier-hint {
+  margin: 8px 0 0;
+  font-size: 10px;
+  line-height: 1.5;
+  color: #94a3b8;
+}
+
 .formula-note,
 .data-note {
   margin-top: 18px;

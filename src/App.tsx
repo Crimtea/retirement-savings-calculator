@@ -31,6 +31,13 @@ const STATUS_TEXT: Record<RetirementStatus, { title: string; tone: string }> = {
   invalid: { title: '输入参数不完整或不合理', tone: 'bad' },
 }
 
+// 依据公开的薪资增长差异做保守取值，一键设置「增长与收益」模块
+const CITY_PRESETS = [
+  { label: '一线城市', x: 4, inflation: 3.5, rate: 3.5, share: 85 },
+  { label: '二线城市', x: 3, inflation: 3, rate: 3.5, share: 80 },
+  { label: '三线城市', x: 2, inflation: 2.5, rate: 3, share: 70 },
+]
+
 interface FieldProps {
   id: string
   label: string
@@ -116,6 +123,24 @@ export default function App() {
   const setField = (key: keyof RetirementInputs) => (value: number) => {
     setInputs((previous) => ({ ...previous, [key]: value }))
   }
+
+  const applyPreset = (preset: (typeof CITY_PRESETS)[number]) => {
+    setInputs((previous) => ({
+      ...previous,
+      xPercent: preset.x,
+      inflationPercent: preset.inflation,
+      annualRatePercent: preset.rate,
+      interestSharePercent: preset.share,
+    }))
+  }
+
+  const activeTier = CITY_PRESETS.findIndex(
+    (preset) =>
+      inputs.xPercent === preset.x &&
+      inputs.inflationPercent === preset.inflation &&
+      inputs.annualRatePercent === preset.rate &&
+      inputs.interestSharePercent === preset.share,
+  )
 
   const status = STATUS_TEXT[result.status]
   const requiredGap = Math.max(0, result.requiredTotalSavings - result.totalSavings)
@@ -207,6 +232,22 @@ export default function App() {
           />
 
           <h2 className="section-title">增长与收益</h2>
+          <div className="tier-presets">
+            <span className="tier-label">城市线级预设</span>
+            <div className="tier-buttons">
+              {CITY_PRESETS.map((preset, index) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  className={activeTier === index ? 'tier-button tier-button--active' : 'tier-button'}
+                  onClick={() => applyPreset(preset)}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+            <p className="tier-hint">一键设置 x / 通胀 / 利率 / 生息占比，之后仍可手动微调。</p>
+          </div>
           <Field
             id="x"
             label="x：实际收入年增长率"
@@ -264,13 +305,15 @@ export default function App() {
           <div className="data-note">
             <strong>历史数据锚点（1980–2020）</strong>
             <p>
-              CPI 累计约 8.31 倍、年均 5.44%；济南城镇非私营单位平均工资由 776 元/年升至 104,990 元/年，名义年均 13.05%，扣除通胀后实际约 7.22%。默认 x=3%、π=3% 为保守取值。
+              全国职工平均货币工资由 762 元/年升至 97,379 元/年，名义年均 12.89%；同期 CPI 累计约 8.31 倍、年均 5.44%，扣除通胀后实际工资年均约 7.07%。公开薪资研究显示，2010–2020 年一线城市名义薪资增速约 8–10%、二线约 7%、三线及以下约 5–6%，预设据此做保守取值。
             </p>
             <p className="sources">
               来源：
-              <a href="https://zjzd.stats.gov.cn/gjtjjhzdcd/zwgk/xxgkml/dcsj/ndsj/art/2025/art_3baa648ec715452b8ba8b34b58555aff.html" target="_blank" rel="noreferrer">国家统计局浙江调查总队 CPI 指数</a>
+              <a href="https://www.stats.gov.cn/sj/ndsj/2001c/e0520c.htm" target="_blank" rel="noreferrer">国家统计局：职工平均工资及指数</a>
               {' · '}
-              <a href="https://www.gotohui.com/gongzi/show-185698" target="_blank" rel="noreferrer">济南平均工资（济南统计局）</a>
+              <a href="https://www.kylc.com/stats/global/yearly_per_country/g_inflation_consumer_prices/chn.html" target="_blank" rel="noreferrer">全国历年 CPI 通胀率</a>
+              {' · '}
+              <a href="https://m.book118.com/html/2026/0410/7105043004011101.shtm" target="_blank" rel="noreferrer">分线级薪资增长研究</a>
             </p>
           </div>
 
