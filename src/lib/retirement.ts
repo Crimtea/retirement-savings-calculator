@@ -1,117 +1,281 @@
+/**
+ * 退休储蓄计算核心（实际购买力口径）
+ *
+ * x 的定义：实际收入年增长率，即扣除通胀后月薪的购买力增长速度。
+ *   - 名义月薪增长率 = (1 + 通胀率) × (1 + x) − 1
+ *   - 名义支出增长率 = 通胀率
+ *   - 折算到今天的购买力后：月薪每年 × (1 + x)，支出保持不变，
+ *     因此月存款随 x 变化，不再是固定值；通胀对支出的影响被消除。
+ */
+
+export const LIFESPAN = 100
+export const LIVING_PRINCIPAL_SHARE = 0.5
+
 export interface RetirementInputs {
   currentAge: number
   targetAge: number
   monthlyIncome: number
   monthlyExpense: number
   annualRatePercent: number
+  inflationPercent: number
+  xPercent: number
+  interestSharePercent: number
 }
 
 export type RetirementStatus = 'success' | 'late' | 'impossible' | 'invalid'
 
-export interface YearPoint {
+export interface AccumulationPoint {
   age: number
-  balance: number
-  annualInterest: number
+  total: number
+  interestBearing: number
+  cash: number
+}
+
+export interface RetirementYear {
+  age: number
+  interestBearing: number
+  cashBalance: number
+  interest: number
+  withdrawal: number
+  available: number
+  expense: number
+  meets: boolean
 }
 
 export interface RetirementResult {
   status: RetirementStatus
-  monthlySavings: number
-  savingsRate: number
-  annualExpense: number
-  monthlyRate: number
+  monthlySavingsNow: number
+  monthlySavingsAtRetirement: number
+  savingsGrowthFactor: number
+  nominalWageGrowth: number
+  realAnnualRate: number
   totalSavings: number
-  annualInterest: number
+  interestBearingSavings: number
+  cashSavings: number
+  annualWithdrawal: number
+  finalYearInterest: number
+  finalYearAvailable: number
+  annualExpense: number
   coverage: number
-  fiTarget: number
+  requiredTotalSavings: number
+  yearsToRetirement: number
   minRetirementAge: number | null
-  yearsToFi: number | null
-  requiredMonthlySavings: number | null
-  timeline: YearPoint[]
+  accumulation: AccumulationPoint[]
+  retirementYears: RetirementYear[]
 }
 
-const MONTHS_PER_YEAR = 12
+interface Accumulation {
+  interestBearing: number
+  cash: number
+  points: AccumulationPoint[]
+}
 
-/** 每月等额存款在月复利下的期末本利和 */
-export function futureValue(monthlyDeposit: number, monthlyRate: number, months: number): number {
-  if (months <= 0 || monthlyDeposit <= 0) return 0
-  if (monthlyRate === 0) return monthlyDeposit * months
-  return monthlyDeposit * ((Math.pow(1 + monthlyRate, months) - 1) / monthlyRate)
+interface RetirementEvaluation {
+  meets: boolean
+  years: RetirementYear[]
+  annualWithdrawal: number
+  finalYearInterest: number
+  finalYearAvailable: number
 }
 
 function emptyResult(status: RetirementStatus): RetirementResult {
   return {
     status,
-    monthlySavings: 0,
-    savingsRate: 0,
-    annualExpense: 0,
-    monthlyRate: 0,
+    monthlySavingsNow: 0,
+    monthlySavingsAtRetirement: 0,
+    savingsGrowthFactor: 1,
+    nominalWageGrowth: 0,
+    realAnnualRate: 0,
     totalSavings: 0,
-    annualInterest: 0,
+    interestBearingSavings: 0,
+    cashSavings: 0,
+    annualWithdrawal: 0,
+    finalYearInterest: 0,
+    finalYearAvailable: 0,
+    annualExpense: 0,
     coverage: 0,
-    fiTarget: Infinity,
+    requiredTotalSavings: Infinity,
+    yearsToRetirement: 0,
     minRetirementAge: null,
-    yearsToFi: null,
-    requiredMonthlySavings: null,
-    timeline: [],
+    accumulation: [],
+    retirementYears: [],
+  }
+}
+
+/** 名义年利率折算为扣除通胀后的实际年利率 */
+export function toRealRate(nominalPercent: number, inflationPercent: number): number {
+  return (1 + nominalPercent / 100) / (1 + inflationPercent / 100) - 1
+}
+
+/** t 年末的每月存款（今天的购买力） */
+export function monthlyDepositAt(
+  monthlyIncome: number,
+  monthlyExpense: number,
+  x: number,
+  years: number,
+): number {
+  return Math.max(0, monthlyIncome * Math.pow(1 + x, years) - monthlyExpense)
+}
+
+function simulateAccumulation(
+  input: RetirementInputs,
+  retirementAge: number,
+  realAnnualRate: number,
+  interestShare: number,
+): Accumulation {
+  const { currentAge, monthlyIncome, monthlyExpense } = input
+  const x = input.xPercent / 100
+  const monthlyRate = Math.pow(1 + realAnnualRate, 1 / 12) - 1
+  const months = Math.round((retirementAge - currentAge) * 12)
+
+  let interestBearing = 0
+  let cash = 0
+  const points: AccumulationPoint[] = [
+    { age: currentAge, total: 0, interestBearing: 0, cash: 0 },
+  ]
+
+  for (let month = 0; month < months; month += 1) {
+    const deposit = monthlyDepositAt(monthlyIncome, monthlyExpense, x, month / 12)
+    interestBearing = interestBearing * (1 + monthlyRate) + deposit * interestShare
+    cash += deposit * (1 - interestShare)
+
+    if ((month + 1) % 12 === 0) {
+      points.push({
+        age: currentAge + (month + 1) / 12,
+        total: interestBearing + cash,
+        interestBearing,
+        cash,
+      })
+    }
+  }
+
+  return { interestBearing, cash, points }
+}
+
+/**
+ * 退休期逐年模拟：每年从总存款的一半中取出 1/(寿命−退休年龄)，
+ * 生息本金按占比同步减少，因此年利息逐年下降。
+ */
+function evaluateRetirement(
+  interestBearingStart: number,
+  cashStart: number,
+  retirementAge: number,
+  realAnnualRate: number,
+  annualExpense: number,
+): RetirementEvaluation {
+  const years = LIFESPAN - retirementAge
+  const total = interestBearingStart + cashStart
+  const annualWithdrawal = (total * LIVING_PRINCIPAL_SHARE) / years
+
+  let interestBearing = interestBearingStart
+  let cash = cashStart
+  let meets = true
+  const history: RetirementYear[] = []
+
+  for (let index = 0; index < years; index += 1) {
+    const interest = interestBearing * realAnnualRate
+    const available = annualWithdrawal + interest
+    const yearMeets = available >= annualExpense
+    if (!yearMeets) meets = false
+
+    history.push({
+      age: retirementAge + index,
+      interestBearing,
+      cashBalance: cash,
+      interest,
+      withdrawal: annualWithdrawal,
+      available,
+      expense: annualExpense,
+      meets: yearMeets,
+    })
+
+    const balance = interestBearing + cash
+    if (balance > 0) {
+      interestBearing -= annualWithdrawal * (interestBearing / balance)
+      cash -= annualWithdrawal * (cash / balance)
+    }
+    interestBearing = Math.max(0, interestBearing)
+    cash = Math.max(0, cash)
+  }
+
+  const last = history[history.length - 1]
+  return {
+    meets,
+    years: history,
+    annualWithdrawal,
+    finalYearInterest: last?.interest ?? 0,
+    finalYearAvailable: last?.available ?? 0,
   }
 }
 
 export function calculateRetirement(input: RetirementInputs): RetirementResult {
-  const { currentAge, targetAge, monthlyIncome, monthlyExpense, annualRatePercent } = input
-
+  const { currentAge, targetAge, monthlyIncome, monthlyExpense } = input
   const invalid =
     !Number.isFinite(currentAge) ||
     currentAge < 18 ||
-    currentAge > 100 ||
+    currentAge > 99 ||
     !Number.isFinite(targetAge) ||
     targetAge <= currentAge ||
-    targetAge > 100 ||
+    targetAge >= LIFESPAN ||
     !Number.isFinite(monthlyIncome) ||
     monthlyIncome <= 0 ||
     !Number.isFinite(monthlyExpense) ||
     monthlyExpense < 0 ||
-    !Number.isFinite(annualRatePercent) ||
-    annualRatePercent < 0 ||
-    annualRatePercent > 30
+    !Number.isFinite(input.annualRatePercent) ||
+    input.annualRatePercent < 0 ||
+    input.annualRatePercent > 30 ||
+    !Number.isFinite(input.inflationPercent) ||
+    input.inflationPercent < 0 ||
+    input.inflationPercent > 30 ||
+    !Number.isFinite(input.xPercent) ||
+    input.xPercent < -20 ||
+    input.xPercent > 30 ||
+    !Number.isFinite(input.interestSharePercent) ||
+    input.interestSharePercent < 0 ||
+    input.interestSharePercent > 100
 
   if (invalid) return emptyResult('invalid')
 
-  const annualRate = annualRatePercent / 100
-  const monthlyRate = annualRate / MONTHS_PER_YEAR
-  const monthlySavings = Math.max(0, monthlyIncome - monthlyExpense)
-  const annualExpense = monthlyExpense * MONTHS_PER_YEAR
-  const monthsToTarget = Math.round((targetAge - currentAge) * MONTHS_PER_YEAR)
+  const x = input.xPercent / 100
+  const interestShare = input.interestSharePercent / 100
+  const realAnnualRate = toRealRate(input.annualRatePercent, input.inflationPercent)
+  const nominalWageGrowth = (1 + input.inflationPercent / 100) * (1 + x) - 1
+  const annualExpense = monthlyExpense * 12
+  const yearsToRetirement = targetAge - currentAge
 
-  const totalSavings = futureValue(monthlySavings, monthlyRate, monthsToTarget)
-  const annualInterest = totalSavings * annualRate
-  const coverage = annualExpense > 0 ? annualInterest / annualExpense : Infinity
-  // FI 目标本金：本金 × 年利率 >= 年生活成本
-  const fiTarget = annualRate > 0 ? annualExpense / annualRate : Infinity
+  const accumulation = simulateAccumulation(input, targetAge, realAnnualRate, interestShare)
+  const evaluation = evaluateRetirement(
+    accumulation.interestBearing,
+    accumulation.cash,
+    targetAge,
+    realAnnualRate,
+    annualExpense,
+  )
 
-  // 解 futureValue(P, r, n) >= fiTarget 得到所需月数。
-  // 由于 fiTarget × r = 月支出，公式可简化为 n = ln(1 + 月支出/月存款) / ln(1 + r)。
-  let monthsToFi: number | null = null
-  if (annualExpense === 0) {
-    monthsToFi = 0
-  } else if (annualRate > 0 && monthlySavings > 0) {
-    const ratio = 1 + monthlyExpense / monthlySavings
-    monthsToFi = Math.log(ratio) / Math.log(1 + monthlyRate)
-  }
+  // 退休条件的最紧年份是最后一年：T/(2N) + T×p×(N+1)/(2N)×r >= 年支出
+  const retirementYears = LIFESPAN - targetAge
+  const requiredFactor = 1 + interestShare * (retirementYears + 1) * realAnnualRate
+  const requiredTotalSavings =
+    annualExpense === 0
+      ? 0
+      : requiredFactor > 0
+        ? (2 * retirementYears * annualExpense) / requiredFactor
+        : Infinity
 
-  const minRetirementAge =
-    monthsToFi === null ? null : currentAge + Math.ceil(monthsToFi / MONTHS_PER_YEAR)
-  const yearsToFi =
-    monthsToFi === null ? null : Math.ceil(monthsToFi / MONTHS_PER_YEAR)
-
-  // 若想在计划年龄退休，每月至少需要存多少
-  let requiredMonthlySavings: number | null = null
-  if (monthsToTarget > 0) {
-    if (annualRate > 0) {
-      const factor = Math.pow(1 + monthlyRate, monthsToTarget) - 1
-      requiredMonthlySavings = factor > 0 ? (fiTarget * monthlyRate) / factor : 0
-    } else {
-      requiredMonthlySavings = fiTarget / monthsToTarget
+  // 从当前年龄起逐年寻找首个满足条件的整数年龄
+  let minRetirementAge: number | null = null
+  for (let age = currentAge + 1; age < LIFESPAN; age += 1) {
+    const trial = simulateAccumulation(input, age, realAnnualRate, interestShare)
+    const passed = evaluateRetirement(
+      trial.interestBearing,
+      trial.cash,
+      age,
+      realAnnualRate,
+      annualExpense,
+    )
+    if (passed.meets) {
+      minRetirementAge = age
+      break
     }
   }
 
@@ -119,30 +283,32 @@ export function calculateRetirement(input: RetirementInputs): RetirementResult {
   if (minRetirementAge !== null && minRetirementAge <= targetAge) status = 'success'
   else if (minRetirementAge !== null) status = 'late'
 
-  // 图表时间轴：覆盖计划退休年龄与最小退休年龄中较晚者
-  const lastAge = Math.min(
-    100,
-    Math.ceil(Math.max(targetAge, minRetirementAge ?? targetAge)),
-  )
-  const timeline: YearPoint[] = []
-  for (let age = Math.ceil(currentAge); age <= lastAge; age += 1) {
-    const balance = futureValue(monthlySavings, monthlyRate, (age - currentAge) * MONTHS_PER_YEAR)
-    timeline.push({ age, balance, annualInterest: balance * annualRate })
-  }
-
   return {
     status,
-    monthlySavings,
-    savingsRate: monthlyIncome > 0 ? monthlySavings / monthlyIncome : 0,
+    monthlySavingsNow: monthlyDepositAt(monthlyIncome, monthlyExpense, x, 0),
+    monthlySavingsAtRetirement: monthlyDepositAt(
+      monthlyIncome,
+      monthlyExpense,
+      x,
+      yearsToRetirement,
+    ),
+    savingsGrowthFactor: Math.pow(1 + x, yearsToRetirement),
+    nominalWageGrowth,
+    realAnnualRate,
+    totalSavings: accumulation.interestBearing + accumulation.cash,
+    interestBearingSavings: accumulation.interestBearing,
+    cashSavings: accumulation.cash,
+    annualWithdrawal: evaluation.annualWithdrawal,
+    finalYearInterest: evaluation.finalYearInterest,
+    finalYearAvailable: evaluation.finalYearAvailable,
     annualExpense,
-    monthlyRate,
-    totalSavings,
-    annualInterest,
-    coverage,
-    fiTarget,
+    coverage: annualExpense > 0 ? evaluation.finalYearAvailable / annualExpense : Infinity,
+    requiredTotalSavings: Number.isFinite(requiredTotalSavings)
+      ? Math.max(0, requiredTotalSavings)
+      : Infinity,
+    yearsToRetirement,
     minRetirementAge,
-    yearsToFi,
-    requiredMonthlySavings,
-    timeline,
+    accumulation: accumulation.points,
+    retirementYears: evaluation.years,
   }
 }

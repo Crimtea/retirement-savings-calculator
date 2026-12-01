@@ -70,6 +70,57 @@
   font-weight: 700;
 }
 
+.panel h2.section-title {
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px dashed #e2e8f0;
+}
+
+.formula-note,
+.data-note {
+  margin-top: 18px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #e6ebf2;
+}
+
+.formula-note strong,
+.data-note strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: #1d4ed8;
+}
+
+.formula-note p,
+.data-note p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.7;
+  color: #64748b;
+}
+
+.data-note {
+  margin-top: 10px;
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.data-note strong {
+  color: #92400e;
+}
+
+.data-note .sources {
+  margin-top: 8px;
+  font-size: 10px;
+}
+
+.data-note a {
+  color: #b45309;
+  text-decoration: underline;
+}
+
 .input-panel {
   position: sticky;
   top: 24px;
@@ -328,7 +379,7 @@
 }
 
 .chart-label--min {
-  fill: #15803d;
+  fill: #7c3aed;
 }
 
 .chart-legend {
@@ -358,6 +409,14 @@
 
 .legend-dot--green {
   background: #16a34a;
+}
+
+.legend-dot--red {
+  background: #dc2626;
+}
+
+.legend-dot--purple {
+  background: #8b5cf6;
 }
 
 .chart-empty {

@@ -1,9 +1,9 @@
 import { formatCompact } from '../lib/format'
-import type { YearPoint } from '../lib/retirement'
+import type { AccumulationPoint } from '../lib/retirement'
 
 interface SavingsChartProps {
-  timeline: YearPoint[]
-  fiTarget: number
+  points: AccumulationPoint[]
+  requiredTotalSavings: number
   targetAge: number
   minRetirementAge: number | null
 }
@@ -15,27 +15,35 @@ const PLOT_WIDTH = WIDTH - PADDING.left - PADDING.right
 const PLOT_HEIGHT = HEIGHT - PADDING.top - PADDING.bottom
 
 export default function SavingsChart({
-  timeline,
-  fiTarget,
+  points,
+  requiredTotalSavings,
   targetAge,
   minRetirementAge,
 }: SavingsChartProps) {
-  if (timeline.length === 0) {
+  if (points.length < 2) {
     return <div className="chart-empty">请先填写有效的输入，图表将在计算完成后显示。</div>
   }
 
-  const firstAge = timeline[0].age
-  const lastAge = Math.max(timeline[timeline.length - 1].age, targetAge)
+  const firstAge = points[0].age
+  const lastAge = Math.max(points[points.length - 1].age, targetAge)
   const ageSpan = Math.max(1, lastAge - firstAge)
-  const maxBalance = Math.max(...timeline.map((point) => point.balance))
-  const yMax = Math.max(1, maxBalance, Number.isFinite(fiTarget) ? fiTarget : 0) * 1.08
-
+  const maxValue = Math.max(
+    ...points.map((point) => point.total),
+    Number.isFinite(requiredTotalSavings) ? requiredTotalSavings : 0,
+  )
+  const yMax = Math.max(1, maxValue) * 1.08
   const x = (age: number) => PADDING.left + ((age - firstAge) / ageSpan) * PLOT_WIDTH
   const y = (value: number) => PADDING.top + (1 - value / yMax) * PLOT_HEIGHT
 
-  const linePoints = timeline.map((point) => `${x(point.age)},${y(point.balance)}`).join(' ')
-  const areaPoints = `${x(firstAge)},${y(0)} ${linePoints} ${x(timeline[timeline.length - 1].age)},${y(0)}`
-  const fiY = Number.isFinite(fiTarget) && fiTarget <= yMax ? y(fiTarget) : null
+  const totalLine = points.map((point) => `${x(point.age)},${y(point.total)}`).join(' ')
+  const interestLine = points
+    .map((point) => `${x(point.age)},${y(point.interestBearing)}`)
+    .join(' ')
+  const area = `${x(firstAge)},${y(0)} ${totalLine} ${x(points[points.length - 1].age)},${y(0)}`
+  const requiredY =
+    Number.isFinite(requiredTotalSavings) && requiredTotalSavings <= yMax
+      ? y(requiredTotalSavings)
+      : null
   const xTickStep = Math.max(1, Math.ceil(ageSpan / 6))
   const xTicks: number[] = []
   for (let age = firstAge; age <= lastAge; age += xTickStep) xTicks.push(age)
@@ -47,18 +55,17 @@ export default function SavingsChart({
         className="chart"
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         role="img"
-        aria-label="储蓄余额随年龄增长曲线与财务自由目标线"
+        aria-label="退休前总存款与生息存款增长曲线"
       >
         <defs>
           <linearGradient id="savingsFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.28" />
+            <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.24" />
             <stop offset="100%" stopColor="#3b82f6" stopOpacity="0.02" />
           </linearGradient>
         </defs>
 
         {[0, 1, 2, 3, 4].map((step) => {
           const gridY = PADDING.top + (PLOT_HEIGHT * step) / 4
-          const value = yMax * (1 - step / 4)
           return (
             <g key={step}>
               <line
@@ -70,7 +77,7 @@ export default function SavingsChart({
                 strokeWidth="1"
               />
               <text x={PADDING.left - 10} y={gridY + 4} textAnchor="end" className="chart-label">
-                {formatCompact(value)}
+                {formatCompact(yMax * (1 - step / 4))}
               </text>
             </g>
           )
@@ -82,28 +89,41 @@ export default function SavingsChart({
           </text>
         ))}
 
-        <polygon points={areaPoints} fill="url(#savingsFill)" />
+        <polygon points={area} fill="url(#savingsFill)" />
         <polyline
-          points={linePoints}
+          points={totalLine}
           fill="none"
           stroke="#2563eb"
           strokeWidth="2.5"
           strokeLinejoin="round"
         />
+        <polyline
+          points={interestLine}
+          fill="none"
+          stroke="#16a34a"
+          strokeWidth="2"
+          strokeDasharray="5 4"
+          strokeLinejoin="round"
+        />
 
-        {fiY !== null && (
+        {requiredY !== null && (
           <g>
             <line
               x1={PADDING.left}
-              y1={fiY}
+              y1={requiredY}
               x2={WIDTH - PADDING.right}
-              y2={fiY}
+              y2={requiredY}
               stroke="#ea9a2d"
               strokeWidth="2"
               strokeDasharray="6 5"
             />
-            <text x={WIDTH - PADDING.right} y={fiY - 8} textAnchor="end" className="chart-label chart-label--target">
-              FI 目标 {formatCompact(fiTarget)}
+            <text
+              x={WIDTH - PADDING.right}
+              y={requiredY - 8}
+              textAnchor="end"
+              className="chart-label chart-label--target"
+            >
+              所需本金 {formatCompact(requiredTotalSavings)}
             </text>
           </g>
         )}
@@ -115,7 +135,7 @@ export default function SavingsChart({
               y1={PADDING.top}
               x2={x(minRetirementAge)}
               y2={PADDING.top + PLOT_HEIGHT}
-              stroke="#16a34a"
+              stroke="#8b5cf6"
               strokeWidth="2"
               strokeDasharray="5 5"
             />
@@ -130,9 +150,10 @@ export default function SavingsChart({
         )}
       </svg>
       <div className="chart-legend">
-        <span><i className="legend-dot legend-dot--blue" />储蓄余额</span>
-        <span><i className="legend-dot legend-dot--orange" />财务自由目标本金</span>
-        <span><i className="legend-dot legend-dot--green" />最小退休年龄</span>
+        <span><i className="legend-dot legend-dot--blue" />总存款</span>
+        <span><i className="legend-dot legend-dot--green" />其中生息部分</span>
+        <span><i className="legend-dot legend-dot--orange" />退休所需本金</span>
+        <span><i className="legend-dot legend-dot--purple" />最小退休年龄</span>
       </div>
     </div>
   )
