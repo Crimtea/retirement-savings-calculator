@@ -121,6 +121,62 @@
   text-decoration: underline;
 }
 
+.share-panel {
+  margin-top: 10px;
+  padding: 14px 16px;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  background: #eff6ff;
+}
+
+.share-panel strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: #1d4ed8;
+}
+
+.share-panel p {
+  margin: 0 0 10px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: #475569;
+}
+
+.share-row {
+  display: flex;
+  gap: 8px;
+}
+
+.share-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid #d9e1ec;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 11px;
+  color: #334155;
+}
+
+.share-row button {
+  flex-shrink: 0;
+  padding: 8px 12px;
+  border: 1px solid #93c5fd;
+  border-radius: 8px;
+  background: #fff;
+  color: #1d4ed8;
+  font-size: 12px;
+}
+
+.share-panel code {
+  display: block;
+  margin-top: 8px;
+  font-size: 10px;
+  color: #1e40af;
+  word-break: break-all;
+}
+
 .input-panel {
   position: sticky;
   top: 24px;

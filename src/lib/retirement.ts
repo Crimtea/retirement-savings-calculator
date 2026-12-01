@@ -208,9 +208,10 @@ function evaluateRetirement(
   }
 }
 
-export function calculateRetirement(input: RetirementInputs): RetirementResult {
+/** 供 URL 状态读取等场景复用的参数校验 */
+export function isValidInputs(input: RetirementInputs): boolean {
   const { currentAge, targetAge, monthlyIncome, monthlyExpense } = input
-  const invalid =
+  return !(
     !Number.isFinite(currentAge) ||
     currentAge < 18 ||
     currentAge > 99 ||
@@ -233,9 +234,13 @@ export function calculateRetirement(input: RetirementInputs): RetirementResult {
     !Number.isFinite(input.interestSharePercent) ||
     input.interestSharePercent < 0 ||
     input.interestSharePercent > 100
+  )
+}
 
-  if (invalid) return emptyResult('invalid')
+export function calculateRetirement(input: RetirementInputs): RetirementResult {
+  if (!isValidInputs(input)) return emptyResult('invalid')
 
+  const { currentAge, targetAge, monthlyIncome, monthlyExpense } = input
   const x = input.xPercent / 100
   const interestShare = input.interestSharePercent / 100
   const realAnnualRate = toRealRate(input.annualRatePercent, input.inflationPercent)

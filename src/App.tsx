@@ -1,9 +1,16 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import CashflowChart from './components/CashflowChart'
 import SavingsChart from './components/SavingsChart'
 import { formatCompact, formatMoney, formatPercent } from './lib/format'
 import { calculateRetirement, LIFESPAN } from './lib/retirement'
 import type { RetirementInputs, RetirementStatus } from './lib/retirement'
+import {
+  buildShareUrl,
+  encodeInputs,
+  readInputsFromUrl,
+  URL_PARAM_KEY,
+  writeInputsToUrl,
+} from './lib/urlState'
 import './App.css'
 
 const DEFAULTS: RetirementInputs = {
@@ -87,8 +94,25 @@ function Field({
 }
 
 export default function App() {
-  const [inputs, setInputs] = useState<RetirementInputs>(DEFAULTS)
+  const [inputs, setInputs] = useState<RetirementInputs>(() => readInputsFromUrl() ?? DEFAULTS)
+  const [copied, setCopied] = useState(false)
   const result = useMemo(() => calculateRetirement(inputs), [inputs])
+  const shareUrl = buildShareUrl(inputs)
+
+  useEffect(() => {
+    writeInputsToUrl(inputs)
+  }, [inputs])
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(shareUrl || window.location.href)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 2000)
+    } catch {
+      setCopied(false)
+    }
+  }
+
   const setField = (key: keyof RetirementInputs) => (value: number) => {
     setInputs((previous) => ({ ...previous, [key]: value }))
   }
@@ -248,6 +272,23 @@ export default function App() {
               {' · '}
               <a href="https://www.gotohui.com/gongzi/show-185698" target="_blank" rel="noreferrer">济南平均工资（济南统计局）</a>
             </p>
+          </div>
+
+          <div className="share-panel">
+            <strong>分享 / 持久化链接</strong>
+            <p>参数已压缩写入地址栏，刷新页面或打开此链接即可恢复。</p>
+            <div className="share-row">
+              <input
+                readOnly
+                value={shareUrl}
+                aria-label="分享链接"
+                onFocus={(event) => event.currentTarget.select()}
+              />
+              <button type="button" onClick={handleCopy}>
+                {copied ? '已复制' : '复制'}
+              </button>
+            </div>
+            <code>?{URL_PARAM_KEY}={encodeInputs(inputs)}</code>
           </div>
         </section>
 
